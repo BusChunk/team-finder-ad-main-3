@@ -46,6 +46,14 @@ button {
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
 }
 
+.project-fav-icon {
+  border: none;
+  background: transparent;
+  padding: 0;
+  line-height: 1;
+  color: #999;
+}
+
 .favorite svg {
   fill: red;
   stroke: red;
