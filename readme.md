@@ -77,7 +77,7 @@ python manage.py runserver
 ## Тесты и проверки
 
 ```bash
-python manage.py test          # 104 теста: модели, формы, страницы, API
+python manage.py test          # 110 тестов: модели, формы, страницы, API
 flake8 .                       # стиль кода (PEP 8, max-line-length = 100)
 python manage.py check         # проверка конфигурации Django
 ```
