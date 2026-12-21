@@ -234,3 +234,38 @@
     text-decoration: underline;
     color: #666;
 }
+
+/* Пагинация */
+.pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    margin: 32px 0 12px;
+}
+
+.pagination-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid #bbb;
+    border-radius: 8px;
+    font-size: 14px;
+    color: #333;
+    background: #fff;
+    text-decoration: none;
+    transition: background 0.2s;
+}
+
+.pagination-link:hover {
+    background: #ececec;
+}
+
+.pagination-link.active {
+    border-color: #333;
+    background: #333;
+    color: #fff;
+}

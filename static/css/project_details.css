@@ -78,7 +78,17 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
+    align-items: center;
     justify-content: flex-end
+}
+
+.project-actions .project-fav-icon {
+    cursor: pointer;
+    transition: transform 0.2s ease;
+}
+
+.project-actions .project-fav-icon:hover {
+    transform: scale(1.1);
 }
 
 .project-participants-card {

@@ -8,7 +8,31 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-team_finder} -d ${POSTGRES_DB:-team_finder}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+  web:
+    build: .
+    env_file:
+      - .env
+    environment:
+      # Внутри сети Docker база доступна по имени сервиса
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+    container_name: teamfinder_web
+    ports:
+      - "8000:8000"
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
     restart: always
 
 volumes:
   postgres_data:
+  media_data:
