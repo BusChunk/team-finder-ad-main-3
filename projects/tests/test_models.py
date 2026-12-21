@@ -4,6 +4,7 @@ import tempfile
 from django.test import TestCase, override_settings
 
 from projects.models import Project, Skill
+from projects.services import close_project
 from projects.tests.factories import make_project
 from users.tests.factories import make_user
 
@@ -21,7 +22,6 @@ class ProjectModelTests(TestCase):
         project = make_project(name="TeamFinder")
         self.assertEqual(project.status, Project.STATUS_OPEN)
         self.assertTrue(project.created_at)
-        self.assertTrue(project.is_open)
         self.assertEqual(str(project), "TeamFinder")
         self.assertEqual(project.get_absolute_url(), f"/projects/{project.pk}/")
 
@@ -39,12 +39,11 @@ class ProjectModelTests(TestCase):
         self.assertIn(project, owner.owned_projects.all())
         self.assertIn(project, participant.participated_projects.all())
 
-    def test_close_changes_status(self):
+    def test_close_project_changes_status(self):
         project = make_project()
-        project.close()
+        close_project(project)
         project.refresh_from_db()
         self.assertEqual(project.status, Project.STATUS_CLOSED)
-        self.assertFalse(project.is_open)
 
     def test_skills_relations(self):
         project = make_project(skills=["Python", "Django"])

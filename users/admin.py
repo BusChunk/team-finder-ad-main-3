@@ -1,14 +1,30 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import ReadOnlyPasswordHashField
-from django import forms
 
+from users.avatars import assign_default_avatar
 from users.models import User
+
+USER_ADMIN_FORM_FIELDS = (
+    "email",
+    "name",
+    "surname",
+    "avatar",
+    "phone",
+    "github_url",
+    "about",
+    "favorites",
+    "is_active",
+    "is_staff",
+    "is_superuser",
+    "groups",
+    "user_permissions",
+    "last_login",
+)
 
 
 class UserCreationAdminForm(forms.ModelForm):
-    """Форма создания пользователя в админке (пароль вводится дважды)."""
-
     password1 = forms.CharField(label="Пароль", widget=forms.PasswordInput)
     password2 = forms.CharField(
         label="Подтверждение пароля",
@@ -19,24 +35,24 @@ class UserCreationAdminForm(forms.ModelForm):
         model = User
         fields = ("email", "name", "surname", "phone", "github_url", "about")
 
-    def clean_password2(self):
+    def clean_password2(self) -> str:
         password1 = self.cleaned_data.get("password1")
         password2 = self.cleaned_data.get("password2")
         if password1 and password2 and password1 != password2:
             raise forms.ValidationError("Пароли не совпадают.")
         return password2
 
-    def save(self, commit=True):
+    def save(self, commit: bool = True) -> User:
         user = super().save(commit=False)
         user.set_password(self.cleaned_data["password1"])
+        assign_default_avatar(user)
+
         if commit:
             user.save()
         return user
 
 
 class UserChangeAdminForm(forms.ModelForm):
-    """Форма редактирования пользователя в админке."""
-
     password = ReadOnlyPasswordHashField(
         label="Пароль",
         help_text="Пароль хранится в зашифрованном виде. "
@@ -45,13 +61,11 @@ class UserChangeAdminForm(forms.ModelForm):
 
     class Meta:
         model = User
-        fields = "__all__"
+        fields = USER_ADMIN_FORM_FIELDS
 
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    """Администрирование пользователей: создание, блокировка, удаление."""
-
     form = UserChangeAdminForm
     add_form = UserCreationAdminForm
     ordering = ("-date_joined",)

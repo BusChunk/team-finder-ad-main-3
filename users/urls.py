@@ -4,9 +4,6 @@ from users import views
 
 app_name = "users"
 
-# Канонические адреса заканчиваются на «/», но фронтенд в предоставленных
-# шаблонах использует ссылки без него, поэтому для каждой страницы есть
-# дополнительный маршрут без слеша.
 urlpatterns = [
     path("register/", views.register, name="register"),
     re_path(r"^register$", views.register, name="register_no_slash"),

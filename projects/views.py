@@ -1,4 +1,5 @@
 import json
+from http import HTTPStatus
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
@@ -10,65 +11,60 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
+from projects import services
+from projects.constants import PROJECTS_PER_PAGE, SKILL_SUGGESTIONS_LIMIT
 from projects.forms import ProjectForm
 from projects.models import Project, Skill
-
-PROJECTS_PER_PAGE = 12
-SKILL_SUGGESTIONS_LIMIT = 10
+from team_finder.constants import DEFAULT_PAGE_NUMBER
 
 
-def _favorite_project_ids(user) -> set[int]:
-    """Идентификаторы проектов, добавленных пользователем в избранное."""
+def get_favorite_project_ids(user) -> set[int]:
     if not user.is_authenticated:
         return set()
     return set(user.favorites.values_list("id", flat=True))
 
 
-def _paginate(request: HttpRequest, queryset: QuerySet, per_page: int = PROJECTS_PER_PAGE):
-    return Paginator(queryset, per_page).get_page(request.GET.get("page"))
+def paginate_queryset(request: HttpRequest, queryset: QuerySet, per_page: int):
+    page_number = request.GET.get("page", DEFAULT_PAGE_NUMBER)
+    return Paginator(queryset, per_page).get_page(page_number)
 
 
-def _request_payload(request: HttpRequest) -> dict:
-    """Возвращает данные POST-запроса в виде словаря.
+def parse_request_payload(request: HttpRequest) -> dict:
+    """Читает тело запроса как JSON или как обычные form-data."""
+    if request.content_type != "application/json":
+        return request.POST.dict()
 
-    Фронтенд присылает JSON, но эндпоинты остаются удобными и для
-    обычных form-data запросов (например, при отладке через Postman).
-    """
-    if request.content_type == "application/json":
-        try:
-            payload = json.loads(request.body or b"{}")
-        except json.JSONDecodeError:
-            return {}
-        return payload if isinstance(payload, dict) else {}
-    return request.POST.dict()
+    try:
+        payload = json.loads(request.body or b"{}")
+    except json.JSONDecodeError:
+        return {}
+
+    return payload if isinstance(payload, dict) else {}
 
 
-def _error(message: str, status: int = 400) -> JsonResponse:
+def build_error_response(
+    message: str,
+    status: HTTPStatus = HTTPStatus.BAD_REQUEST,
+) -> JsonResponse:
     return JsonResponse({"status": "error", "message": message}, status=status)
 
 
 @ensure_csrf_cookie
 def project_list(request: HttpRequest):
-    """Главная страница: все проекты с фильтром по необходимым навыкам."""
     active_skill = request.GET.get("skill", "").strip()
 
-    projects = (
-        Project.objects.select_related("owner")
-        .prefetch_related("participants")
-        .order_by("-created_at", "-id")
-    )
+    projects = Project.objects.select_related("owner").prefetch_related("participants")
     if active_skill:
         projects = projects.filter(skills__name__iexact=active_skill).distinct()
 
-    page = _paginate(request, projects)
+    page = paginate_queryset(request, projects, PROJECTS_PER_PAGE)
     context = {
         "projects": page,
         "page_obj": page,
         "is_paginated": page.has_other_pages(),
-        "all_skills": Skill.objects.order_by("name"),
+        "all_skills": Skill.objects.all(),
         "active_skill": active_skill,
-        "favorite_project_ids": _favorite_project_ids(request.user),
-        # Сохраняем фильтр при переходе между страницами пагинации.
+        "favorite_project_ids": get_favorite_project_ids(request.user),
         "query_string": urlencode({"skill": active_skill}) if active_skill else "",
     }
     return render(request, "projects/project_list.html", context)
@@ -76,33 +72,25 @@ def project_list(request: HttpRequest):
 
 @ensure_csrf_cookie
 def project_detail(request: HttpRequest, pk: int):
-    """Страница проекта: вся информация, навыки и участники."""
     project = get_object_or_404(
-        Project.objects.select_related("owner").prefetch_related(
-            "participants", "skills"
-        ),
+        Project.objects.select_related("owner").prefetch_related("participants", "skills"),
         pk=pk,
     )
     context = {
         "project": project,
-        "favorite_project_ids": _favorite_project_ids(request.user),
+        "favorite_project_ids": get_favorite_project_ids(request.user),
     }
     return render(request, "projects/project-details.html", context)
 
 
 @login_required
 def create_project(request: HttpRequest):
-    """Создание проекта: автор автоматически становится участником."""
-    if request.method == "POST":
-        form = ProjectForm(request.POST)
-        if form.is_valid():
-            project = form.save(commit=False)
-            project.owner = request.user
-            project.save()
-            project.participants.add(request.user)
-            return redirect("projects:detail", pk=project.pk)
-    else:
-        form = ProjectForm()
+    form = ProjectForm(request.POST or None)
+
+    if form.is_valid():
+        project = services.create_project_for_owner(form, request.user)
+        return redirect("projects:detail", pk=project.pk)
+
     return render(
         request,
         "projects/create-project.html",
@@ -112,18 +100,16 @@ def create_project(request: HttpRequest):
 
 @login_required
 def edit_project(request: HttpRequest, pk: int):
-    """Редактирование проекта доступно только его автору."""
     project = get_object_or_404(Project, pk=pk)
     if project.owner_id != request.user.pk:
         raise PermissionDenied("Редактировать проект может только его автор.")
 
-    if request.method == "POST":
-        form = ProjectForm(request.POST, instance=project)
-        if form.is_valid():
-            form.save()
-            return redirect("projects:detail", pk=project.pk)
-    else:
-        form = ProjectForm(instance=project)
+    form = ProjectForm(request.POST or None, instance=project)
+
+    if form.is_valid():
+        form.save()
+        return redirect("projects:detail", pk=project.pk)
+
     return render(
         request,
         "projects/create-project.html",
@@ -134,111 +120,82 @@ def edit_project(request: HttpRequest, pk: int):
 @require_POST
 @login_required
 def complete_project(request: HttpRequest, pk: int):
-    """Завершение проекта автором: статус меняется на ``closed``."""
     project = get_object_or_404(Project, pk=pk)
     if project.owner_id != request.user.pk:
-        return _error("Завершить проект может только его автор.", status=403)
-    if not project.is_open:
-        return _error("Проект уже завершён.")
+        return build_error_response(
+            "Завершить проект может только его автор.",
+            HTTPStatus.FORBIDDEN,
+        )
+    if project.status == Project.STATUS_CLOSED:
+        return build_error_response("Проект уже завершён.")
 
-    project.close()
+    services.close_project(project)
     return JsonResponse({"status": "ok", "project_status": project.status})
 
 
 @require_POST
 @login_required
 def toggle_participate(request: HttpRequest, pk: int):
-    """Участие в проекте: добавляет или убирает текущего пользователя."""
     project = get_object_or_404(Project, pk=pk)
-    is_participant = project.participants.filter(pk=request.user.pk).exists()
-
-    if is_participant:
-        project.participants.remove(request.user)
-    else:
-        project.participants.add(request.user)
-
-    return JsonResponse({"status": "ok", "participant": not is_participant})
+    is_participant = services.toggle_participation(project, request.user)
+    return JsonResponse({"status": "ok", "participant": is_participant})
 
 
 @require_POST
 @login_required
 def toggle_favorite(request: HttpRequest, pk: int):
-    """Добавляет проект в избранное или удаляет его оттуда."""
     project = get_object_or_404(Project, pk=pk)
-    favorites = request.user.favorites
-    is_favorite = favorites.filter(pk=project.pk).exists()
-
-    if is_favorite:
-        favorites.remove(project)
-    else:
-        favorites.add(project)
-
-    return JsonResponse({"status": "ok", "favorited": not is_favorite})
+    is_favorite = services.toggle_favorite_project(request.user, project)
+    return JsonResponse({"status": "ok", "favorited": is_favorite})
 
 
 @login_required
 def favorite_projects(request: HttpRequest):
-    """Страница избранных проектов текущего пользователя."""
-    projects = (
-        request.user.favorites.select_related("owner")
-        .prefetch_related("participants")
-        .order_by("-created_at", "-id")
+    projects = request.user.favorites.select_related("owner").prefetch_related(
+        "participants"
     )
-    page = _paginate(request, projects)
+    page = paginate_queryset(request, projects, PROJECTS_PER_PAGE)
     context = {
         "projects": page,
         "page_obj": page,
         "is_paginated": page.has_other_pages(),
-        "favorite_project_ids": _favorite_project_ids(request.user),
+        "favorite_project_ids": get_favorite_project_ids(request.user),
         "query_string": "",
     }
     return render(request, "projects/favorite_projects.html", context)
 
 
 def skill_autocomplete(request: HttpRequest):
-    """Автодополнение навыков: до 10 совпадений, отсортированных по алфавиту."""
     query = request.GET.get("q", "").strip()
-    if not query:
-        return JsonResponse([], safe=False)
-
-    skills = (
-        Skill.objects.filter(name__istartswith=query)
-        .order_by("name")
-        .values("id", "name")[:SKILL_SUGGESTIONS_LIMIT]
-    )
-    return JsonResponse(list(skills), safe=False)
+    skills = services.find_skills_by_prefix(query, SKILL_SUGGESTIONS_LIMIT)
+    return JsonResponse(list(skills.values("id", "name")), safe=False)
 
 
 @require_POST
 @login_required
 def add_skill(request: HttpRequest, pk: int):
-    """Добавляет навык проекту: существующий по ``skill_id`` или новый по ``name``."""
     project = get_object_or_404(Project, pk=pk)
     if project.owner_id != request.user.pk:
-        return _error("Управлять навыками проекта может только его автор.", status=403)
+        return build_error_response(
+            "Управлять навыками проекта может только его автор.",
+            HTTPStatus.FORBIDDEN,
+        )
 
-    payload = _request_payload(request)
+    payload = parse_request_payload(request)
     skill_id = payload.get("skill_id")
     name = (payload.get("name") or "").strip()
 
     created = False
     if skill_id:
-        skill = Skill.objects.filter(pk=skill_id).first()
+        skill = services.find_skill(skill_id)
         if skill is None:
-            return _error("Навык не найден.", status=404)
+            return build_error_response("Навык не найден.", HTTPStatus.NOT_FOUND)
     elif name:
-        skill = Skill.objects.filter(name__iexact=name).first()
-        if skill is None:
-            skill = Skill.objects.create(name=name)
-            created = True
+        skill, created = services.get_or_create_skill(name)
     else:
-        return _error("Не передан skill_id или name.")
+        return build_error_response("Не передан skill_id или name.")
 
-    added = False
-    if not project.skills.filter(pk=skill.pk).exists():
-        project.skills.add(skill)
-        added = True
-
+    added = services.attach_skill_to_project(project, skill)
     return JsonResponse(
         {
             "status": "ok",
@@ -254,16 +211,17 @@ def add_skill(request: HttpRequest, pk: int):
 @require_POST
 @login_required
 def remove_skill(request: HttpRequest, pk: int, skill_id: int):
-    """Удаляет навык из проекта, оставляя сам навык в базе."""
     project = get_object_or_404(Project, pk=pk)
     if project.owner_id != request.user.pk:
-        return _error("Управлять навыками проекта может только его автор.", status=403)
+        return build_error_response(
+            "Управлять навыками проекта может только его автор.",
+            HTTPStatus.FORBIDDEN,
+        )
 
-    skill = Skill.objects.filter(pk=skill_id).first()
+    skill = services.find_skill(skill_id)
     if skill is None:
-        return _error("Навык не найден.", status=404)
-    if not project.skills.filter(pk=skill.pk).exists():
-        return _error("Этот навык не добавлен в проект.")
+        return build_error_response("Навык не найден.", HTTPStatus.NOT_FOUND)
+    if not services.detach_skill_from_project(project, skill):
+        return build_error_response("Этот навык не добавлен в проект.")
 
-    project.skills.remove(skill)
     return JsonResponse({"status": "ok", "skill_id": skill.pk})

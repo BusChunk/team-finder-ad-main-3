@@ -25,7 +25,7 @@ def validate_phone(value: str) -> str:
     return normalize_phone(phone)
 
 
-def phone_variants(value: str) -> list[str]:
+def get_phone_variants(value: str) -> list[str]:
     """Возвращает варианты записи номера для поиска дублей в БД."""
     digits = (value or "").strip()[-10:]
     return [f"+7{digits}", f"8{digits}"]

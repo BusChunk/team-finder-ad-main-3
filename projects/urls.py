@@ -4,9 +4,6 @@ from projects import views
 
 app_name = "projects"
 
-# Канонические адреса заканчиваются на «/», но фронтенд в предоставленных
-# шаблонах использует ссылки без него, поэтому для каждой страницы есть
-# дополнительный маршрут без слеша.
 urlpatterns = [
     path("list/", views.project_list, name="list"),
     re_path(r"^list$", views.project_list, name="list_no_slash"),

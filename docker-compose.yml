@@ -20,7 +20,6 @@ services:
     env_file:
       - .env
     environment:
-      # Внутри сети Docker база доступна по имени сервиса
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
     container_name: teamfinder_web
