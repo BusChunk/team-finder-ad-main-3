@@ -1,3 +1,4 @@
+from django.contrib import messages
 from django.contrib.auth import login as auth_login, logout as auth_logout
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.decorators import login_required
@@ -13,16 +14,18 @@ USERS_PER_PAGE = 12
 def register(request):
     """Регистрация нового пользователя.
 
-    После успешной регистрации пользователь сразу авторизуется и попадает
-    на главную страницу — так требует техническое описание формы
-    (см. README, раздел «Отклонения от задания»).
+    После успешной регистрации пользователь переходит на страницу входа,
+    где может авторизоваться со своим email и паролем.
     """
     if request.method == "POST":
         form = RegisterForm(request.POST)
         if form.is_valid():
-            user = form.save()
-            auth_login(request, user)
-            return redirect("projects:list")
+            form.save()
+            messages.success(
+                request,
+                "Регистрация прошла успешно. Войдите в аккаунт.",
+            )
+            return redirect("users:login")
     else:
         form = RegisterForm()
     return render(request, "users/register.html", {"form": form})

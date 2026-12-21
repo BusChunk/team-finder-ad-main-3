@@ -24,7 +24,7 @@ class RegistrationViewTests(TestCase):
         form_fields = set(response.context["form"].fields)
         self.assertEqual(form_fields, {"name", "surname", "email", "password"})
 
-    def test_post_creates_user_and_logs_in(self):
+    def test_post_creates_user_and_redirects_to_login(self):
         response = self.client.post(
             "/users/register/",
             {
@@ -34,10 +34,29 @@ class RegistrationViewTests(TestCase):
                 "password": "StrongPass123",
             },
         )
-        self.assertRedirects(response, "/projects/list/")
+        self.assertRedirects(response, "/users/login/")
         user = User.objects.get(email="maria@yandex.ru")
-        self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
         self.assertTrue(user.avatar)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_new_user_can_log_in_after_registration(self):
+        self.client.post(
+            "/users/register/",
+            {
+                "name": "Мария",
+                "surname": "Иванова",
+                "email": "maria@yandex.ru",
+                "password": "StrongPass123",
+            },
+        )
+        login_page = self.client.get("/users/login/")
+        self.assertContains(login_page, "Регистрация прошла успешно")
+
+        response = self.client.post(
+            "/users/login/",
+            {"email": "maria@yandex.ru", "password": "StrongPass123"},
+        )
+        self.assertRedirects(response, "/projects/list/")
 
     def test_post_with_invalid_data_renders_errors(self):
         response = self.client.post(
