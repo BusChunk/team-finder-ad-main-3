@@ -53,9 +53,9 @@ python manage.py seed_demo          # демо-данные (необязате�
 python manage.py runserver
 ```
 
-Если Docker недоступен, для быстрой отладки можно работать на SQLite:
-в `.env` установите `DJANGO_USE_SQLITE=True` и выполните `python manage.py migrate`.
-Для ревью и продакшена используется PostgreSQL (значение по умолчанию).
+Проект работает только с PostgreSQL — и при разработке, и в продакшене:
+на SQLite поведение отличается (типы, транзакции, регистр строк), поэтому
+второй СУБД в проекте нет.
 
 ## Демо-данные и аккаунты
 
@@ -74,16 +74,16 @@ python manage.py runserver
 
 Админ-панель: <http://localhost:8000/admin/>.
 
-## Тесты и проверки
+## Проверки
 
 ```bash
-python manage.py test          # 111 тестов: модели, формы, страницы, API
-flake8 .                       # стиль кода (PEP 8, max-line-length = 100)
-python manage.py check         # проверка конфигурации Django
+pip install -r requirements-dev.txt   # flake8 + flake8-django
+flake8 .                              # PEP 8 (100 символов) + правила Django
+python manage.py check                # проверка конфигурации Django
 ```
 
-Тесты не требуют PostgreSQL: для CI можно выставить `DJANGO_USE_SQLITE=True`.
-Автоматические тесты также запускаются в GitHub Actions (`.github/workflows/ci.yml`).
+Те же проверки запускаются в GitHub Actions (`.github/workflows/ci.yml`) на сервисе `postgres:16`.
+Автотестов в проекте нет — пакеты тестов удалены по замечанию ревьюера.
 
 ## Структура проекта
 
@@ -94,15 +94,17 @@ users/                          # приложение участников
     managers.py                 # UserManager (create_user / create_superuser)
     avatars.py                  # генерация аватара: первая буква имени на однотонном фоне
     forms.py                    # регистрация, вход, профиль, смена пароля
+    services.py                 # бизнес-логика: телефон-заглушка при регистрации
     validators.py               # телефон (8XXXXXXXXXX / +7XXXXXXXXXX), ссылка на GitHub
+    constants.py                # длины полей, размер страницы пагинации
     views.py, urls.py, admin.py
-    tests/                      # тесты моделей, форм и страниц
 projects/                       # приложение проектов
-    models.py                   # Project, Skill
+    models.py                   # Project, Skill (только маппинг таблиц)
+    services.py                 # бизнес-логика: участие, избранное, навыки, статусы
+    constants.py                # длины полей, пагинация, лимит подсказок
     forms.py                    # форма создания/редактирования проекта
     views.py                    # список, детали, избранное, API навыков, участие
     management/commands/seed_demo.py
-    tests/
 templates/                      # HTML-шаблоны (вариант 3)
 static/                         # css, js, шрифты, аватара по умолчанию
 media/                          # загруженные аватары (создаётся автоматически)
@@ -158,6 +160,39 @@ media/                          # загруженные аватары (соз�
 - **Администратор** — Django-админка: создание, блокировка (`is_active`) и удаление аккаунтов,
   смена пароля любого пользователя, редактирование и удаление любых проектов и навыков.
 
+## Что изменено по замечаниям ревьюера
+
+- **Бизнес-логика вынесена из моделей.** `Project.is_open`, `Project.close()` и переопределённый
+  `User.save()` удалены: в моделях остались только поля, `Meta` и стандартные методы Django
+  (`__str__`, `get_absolute_url`). Работа с БД живёт в `projects/services.py` (участие, избранное,
+  навыки, статусы, создание проекта), в `users/services.py` и `users/managers.py` (создание
+  пользователя, аватар, нормализация телефона). Вьюхи стали «тонкими» контроллерами.
+- **Только PostgreSQL.** Флаг `DJANGO_USE_SQLITE` и ветка с SQLite удалены — проект работает с
+  PostgreSQL и при разработке, и в CI (в GitHub Actions поднят сервис `postgres:16`).
+- **Формы без `__all__`.** `UserChangeAdminForm` перечисляет поля явно (`USER_ADMIN_FORM_FIELDS`),
+  формы регистрации и профиля — тоже (`Meta.fields`).
+- **`RegisterForm` стал `ModelForm`** на основе `User`: поля, ограничения и проверка уникальности
+  email берутся из модели, ручная проверка `clean_email` удалена.
+- **Ограничения длины вынесены в константы:** `users/constants.py`, `projects/constants.py`,
+  `team_finder/constants.py` (номера страниц, размеры пагинации, лимит подсказок навыков).
+- **`__str__` использует `get_full_name()`** вместо дублирования форматирования.
+- **Порядок методов в моделях по Django coding style**, в проект добавлен `flake8-django`
+  (`requirements-dev.txt`, CI) — правило `DJ012` больше не срабатывает.
+- **Инициализация форм:** везде `request.POST or None` (и `request.FILES or None`) вместо
+  `if request.method == "POST"`; негативные сценарии обрабатываются ранним возвратом (guard clause).
+- **Сортировка в одном месте:** из вьюх убраны `order_by()` — порядок берётся из `Meta.ordering`
+  моделей `User` и `Project`.
+- **Пагинация:** номер страницы по умолчанию задан явно (`request.GET.get("page", DEFAULT_PAGE_NUMBER)`).
+- **Имена функций — с глаголом:** `build_error_response`, `parse_request_payload`,
+  `paginate_queryset`, `get_favorite_project_ids`, `get_phone_variants` и т. п.
+- **HTTP-коды — из `http.HTTPStatus`** (`HTTPStatus.FORBIDDEN`, `HTTPStatus.NOT_FOUND` и др.)
+  вместо чисел.
+- **Лишние комментарии и «поясняющие» блоки удалены** из настроек, urls, Dockerfile,
+  docker-compose и entrypoint.
+- **Пакеты автотестов удалены** (`users/tests`, `projects/tests` вместе с фабриками объектов) —
+  по замечанию ревьюера о том, что тесты в проекте не нужны. Из CI убран шаг с `manage.py test`,
+  из readme — инструкции по запуску тестов.
+
 ## Комментарии для ревьюера
 
 Ниже — отличия от формулировок задания и решения, которые стоит учесть при проверке.
@@ -196,7 +231,5 @@ media/                          # загруженные аватары (соз�
     При редактировании профиля загрузка нового аватара необязательна.
 11. **Дополнительные поля.** `User.date_joined` (для сортировки и админки) и `User.favorites`
     (избранное). Названия всех полей и моделей из ТЗ сохранены без изменений.
-12. **Отладочный режим SQLite.** Для запуска без Docker предусмотрен флаг `DJANGO_USE_SQLITE`.
-    По умолчанию проект работает с PostgreSQL, как требует задание.
-13. **Аватары и медиа.** Папка `media/` не хранится в репозитории — аватары генерируются при
+12. **Аватары и медиа.** Папка `media/` не хранится в репозитории — аватары генерируются при
     создании пользователей (в том числе командой `seed_demo`).

@@ -2,11 +2,19 @@ from django.conf import settings
 from django.db import models
 from django.urls import reverse
 
+from projects.constants import (
+    PROJECT_NAME_MAX_LENGTH,
+    SKILL_NAME_MAX_LENGTH,
+    STATUS_MAX_LENGTH,
+)
+
 
 class Skill(models.Model):
-    """Навык, который может быть необходим проекту (вариант 3)."""
-
-    name = models.CharField("Название навыка", max_length=124, unique=True)
+    name = models.CharField(
+        "Название навыка",
+        max_length=SKILL_NAME_MAX_LENGTH,
+        unique=True,
+    )
 
     class Meta:
         verbose_name = "Навык"
@@ -18,8 +26,6 @@ class Skill(models.Model):
 
 
 class Project(models.Model):
-    """Pet-проект, для которого автор ищет команду."""
-
     STATUS_OPEN = "open"
     STATUS_CLOSED = "closed"
     STATUS_CHOICES = [
@@ -27,7 +33,7 @@ class Project(models.Model):
         (STATUS_CLOSED, "Closed"),
     ]
 
-    name = models.CharField("Название", max_length=200)
+    name = models.CharField("Название", max_length=PROJECT_NAME_MAX_LENGTH)
     description = models.TextField("Описание", blank=True)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -39,7 +45,7 @@ class Project(models.Model):
     github_url = models.URLField("Ссылка на GitHub", blank=True)
     status = models.CharField(
         "Статус",
-        max_length=6,
+        max_length=STATUS_MAX_LENGTH,
         choices=STATUS_CHOICES,
         default=STATUS_OPEN,
     )
@@ -67,13 +73,3 @@ class Project(models.Model):
 
     def get_absolute_url(self) -> str:
         return reverse("projects:detail", args=[self.pk])
-
-    @property
-    def is_open(self) -> bool:
-        """Открыт ли проект для новых участников."""
-        return self.status == self.STATUS_OPEN
-
-    def close(self) -> None:
-        """Переводит проект в статус «закрыт»."""
-        self.status = self.STATUS_CLOSED
-        self.save(update_fields=["status"])

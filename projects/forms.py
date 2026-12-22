@@ -5,8 +5,6 @@ from users.validators import validate_github_url
 
 
 class ProjectForm(forms.ModelForm):
-    """Форма создания и редактирования проекта."""
-
     status = forms.ChoiceField(
         label="Статус",
         choices=(
@@ -18,7 +16,7 @@ class ProjectForm(forms.ModelForm):
 
     class Meta:
         model = Project
-        fields = ["name", "description", "github_url", "status"]
+        fields = ("name", "description", "github_url", "status")
         labels = {
             "name": "Название проекта",
             "description": "Описание проекта",

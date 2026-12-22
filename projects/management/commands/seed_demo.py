@@ -1,14 +1,3 @@
-"""Команда для наполнения базы демонстрационными данными.
-
-Создаёт нескольких пользователей (у каждого есть проект), набор навыков
-и примеры проектов с участниками. Команда идемпотентна: повторный запуск
-не создаёт дубликатов.
-
-Пример запуска::
-
-    python manage.py seed_demo
-"""
-
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -16,6 +5,8 @@ from projects.models import Project, Skill
 from users.models import User
 
 DEMO_PASSWORD = "password"
+ADMIN_EMAIL = "admin@teamfinder.ru"
+ADMIN_PASSWORD = "admin"
 
 SKILLS = [
     "Python",
@@ -159,62 +150,48 @@ class Command(BaseCommand):
 
         users = {}
         for data in USERS:
-            user, created = User.objects.get_or_create(
-                email=data["email"],
-                defaults={
-                    "name": data["name"],
-                    "surname": data["surname"],
-                    "phone": data["phone"],
-                    "about": data["about"],
-                    "github_url": data["github_url"],
-                },
-            )
-            if created:
-                user.set_password(DEMO_PASSWORD)
-                user.save(update_fields=["password"])
+            user = User.objects.filter(email=data["email"]).first()
+            if user is None:
+                user = User.objects.create_user(password=DEMO_PASSWORD, **data)
             users[user.email] = user
         self.stdout.write(self.style.SUCCESS(f"Пользователи: {len(users)}"))
 
         for data in PROJECTS:
             owner = users[data["owner"]]
-            project, created = Project.objects.get_or_create(
-                name=data["name"],
-                owner=owner,
-                defaults={
-                    "description": data["description"],
-                    "github_url": data["github_url"],
-                    "status": data["status"],
-                },
-            )
-            if not created:
+            project = Project.objects.filter(name=data["name"], owner=owner).first()
+            if project is not None:
                 continue
 
-            project.participants.add(owner)
-            for email in data["participants"]:
-                project.participants.add(users[email])
+            project = Project.objects.create(
+                owner=owner,
+                name=data["name"],
+                description=data["description"],
+                github_url=data["github_url"],
+                status=data["status"],
+            )
+            project.participants.add(owner, *(users[email] for email in data["participants"]))
             project.skills.set([skills[name] for name in data["skills"]])
 
         if options["with_superuser"]:
-            admin, created = User.objects.get_or_create(
-                email="admin@teamfinder.ru",
-                defaults={
-                    "name": "Админ",
-                    "surname": "TeamFinder",
-                    "phone": "+79009999999",
-                    "is_staff": True,
-                    "is_superuser": True,
-                },
-            )
-            if created:
-                admin.set_password("admin")
-                admin.save(update_fields=["password"])
-            self.stdout.write(
-                self.style.SUCCESS("Администратор: admin@teamfinder.ru / admin")
-            )
+            self.create_superuser()
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Проекты: {Project.objects.count()}. "
                 f"Пароль демо-пользователей: {DEMO_PASSWORD}"
             )
+        )
+
+    def create_superuser(self) -> None:
+        admin = User.objects.filter(email=ADMIN_EMAIL).first()
+        if admin is None:
+            admin = User.objects.create_superuser(
+                email=ADMIN_EMAIL,
+                password=ADMIN_PASSWORD,
+                name="Админ",
+                surname="TeamFinder",
+                phone="+79009999999",
+            )
+        self.stdout.write(
+            self.style.SUCCESS(f"Администратор: {admin.email} / {ADMIN_PASSWORD}")
         )
