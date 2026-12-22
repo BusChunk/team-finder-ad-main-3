@@ -74,17 +74,16 @@ python manage.py runserver
 
 Админ-панель: <http://localhost:8000/admin/>.
 
-## Тесты и проверки
+## Проверки
 
 ```bash
 pip install -r requirements-dev.txt   # flake8 + flake8-django
-python manage.py test                 # 123 теста: модели, формы, страницы, API, сервисы
 flake8 .                              # PEP 8 (100 символов) + правила Django
 python manage.py check                # проверка конфигурации Django
 ```
 
-Тесты запускаются на PostgreSQL (как в CI, где поднят сервис `postgres:16`).
-Автоматические тесты и линтер также запускаются в GitHub Actions (`.github/workflows/ci.yml`).
+Те же проверки запускаются в GitHub Actions (`.github/workflows/ci.yml`) на сервисе `postgres:16`.
+Автотестов в проекте нет — пакеты тестов удалены по замечанию ревьюера.
 
 ## Структура проекта
 
@@ -99,7 +98,6 @@ users/                          # приложение участников
     validators.py               # телефон (8XXXXXXXXXX / +7XXXXXXXXXX), ссылка на GitHub
     constants.py                # длины полей, размер страницы пагинации
     views.py, urls.py, admin.py
-    tests/                      # тесты моделей, форм и страниц
 projects/                       # приложение проектов
     models.py                   # Project, Skill (только маппинг таблиц)
     services.py                 # бизнес-логика: участие, избранное, навыки, статусы
@@ -107,7 +105,6 @@ projects/                       # приложение проектов
     forms.py                    # форма создания/редактирования проекта
     views.py                    # список, детали, избранное, API навыков, участие
     management/commands/seed_demo.py
-    tests/
 templates/                      # HTML-шаблоны (вариант 3)
 static/                         # css, js, шрифты, аватара по умолчанию
 media/                          # загруженные аватары (создаётся автоматически)
@@ -192,9 +189,9 @@ media/                          # загруженные аватары (соз�
   вместо чисел.
 - **Лишние комментарии и «поясняющие» блоки удалены** из настроек, urls, Dockerfile,
   docker-compose и entrypoint.
-- **Пустые `__init__.py` в пакетах тестов** заменены на файлы с docstring: они обязательны,
-  иначе `python manage.py test` не находит тесты (unittest не обходит каталоги без `__init__.py`).
-  Сами тесты оставлены — задание рекомендует добавить автотесты.
+- **Пакеты автотестов удалены** (`users/tests`, `projects/tests` вместе с фабриками объектов) —
+  по замечанию ревьюера о том, что тесты в проекте не нужны. Из CI убран шаг с `manage.py test`,
+  из readme — инструкции по запуску тестов.
 
 ## Комментарии для ревьюера
 
