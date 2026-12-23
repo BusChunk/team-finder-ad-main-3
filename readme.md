@@ -88,7 +88,8 @@ python manage.py check                # проверка конфигураци�
 ## Структура проекта
 
 ```
-team_finder/                    # настройки проекта, корневой urls.py
+team_finder/                    # настройки проекта, корневой urls.py, constants.py,
+                                # pagination.py (общая пагинация для списков)
 users/                          # приложение участников
     models.py                   # User (email как логин, автоаватар, избранное)
     managers.py                 # UserManager (create_user / create_superuser)
@@ -179,10 +180,15 @@ media/                          # загруженные аватары (соз�
 - **Порядок методов в моделях по Django coding style**, в проект добавлен `flake8-django`
   (`requirements-dev.txt`, CI) — правило `DJ012` больше не срабатывает.
 - **Инициализация форм:** везде `request.POST or None` (и `request.FILES or None`) вместо
-  `if request.method == "POST"`; негативные сценарии обрабатываются ранним возвратом (guard clause).
+  `if request.method == "POST"`. Во всех вьюхах с формами `if form.is_valid()`
+  развёрнут в guard clause (`if not form.is_valid(): return render(...)`) — успешный сценарий
+  идёт без лишней вложенности.
 - **Сортировка в одном месте:** из вьюх убраны `order_by()` — порядок берётся из `Meta.ordering`
   моделей `User` и `Project`.
-- **Пагинация:** номер страницы по умолчанию задан явно (`request.GET.get("page", DEFAULT_PAGE_NUMBER)`).
+- **Пагинация не дублируется:** функция `paginate_queryset` живёт в общем модуле
+  `team_finder/pagination.py` и используется и в `users/views.py` (список участников), и в
+  `projects/views.py` (список проектов, избранное); номер страницы по умолчанию берётся из
+  `team_finder/constants.py`.
 - **Имена функций — с глаголом:** `build_error_response`, `parse_request_payload`,
   `paginate_queryset`, `get_favorite_project_ids`, `get_phone_variants` и т. п.
 - **HTTP-коды — из `http.HTTPStatus`** (`HTTPStatus.FORBIDDEN`, `HTTPStatus.NOT_FOUND` и др.)
