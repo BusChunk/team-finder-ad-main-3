@@ -4,8 +4,6 @@ from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.core.paginator import Paginator
-from django.db.models import QuerySet
 from django.http import HttpRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -15,18 +13,13 @@ from projects import services
 from projects.constants import PROJECTS_PER_PAGE, SKILL_SUGGESTIONS_LIMIT
 from projects.forms import ProjectForm
 from projects.models import Project, Skill
-from team_finder.constants import DEFAULT_PAGE_NUMBER
+from team_finder.pagination import paginate_queryset
 
 
 def get_favorite_project_ids(user) -> set[int]:
     if not user.is_authenticated:
         return set()
     return set(user.favorites.values_list("id", flat=True))
-
-
-def paginate_queryset(request: HttpRequest, queryset: QuerySet, per_page: int):
-    page_number = request.GET.get("page", DEFAULT_PAGE_NUMBER)
-    return Paginator(queryset, per_page).get_page(page_number)
 
 
 def parse_request_payload(request: HttpRequest) -> dict:
@@ -86,16 +79,15 @@ def project_detail(request: HttpRequest, pk: int):
 @login_required
 def create_project(request: HttpRequest):
     form = ProjectForm(request.POST or None)
+    if not form.is_valid():
+        return render(
+            request,
+            "projects/create-project.html",
+            {"form": form, "is_edit": False},
+        )
 
-    if form.is_valid():
-        project = services.create_project_for_owner(form, request.user)
-        return redirect("projects:detail", pk=project.pk)
-
-    return render(
-        request,
-        "projects/create-project.html",
-        {"form": form, "is_edit": False},
-    )
+    project = services.create_project_for_owner(form, request.user)
+    return redirect("projects:detail", pk=project.pk)
 
 
 @login_required
@@ -105,16 +97,15 @@ def edit_project(request: HttpRequest, pk: int):
         raise PermissionDenied("Редактировать проект может только его автор.")
 
     form = ProjectForm(request.POST or None, instance=project)
+    if not form.is_valid():
+        return render(
+            request,
+            "projects/create-project.html",
+            {"form": form, "is_edit": True, "project": project},
+        )
 
-    if form.is_valid():
-        form.save()
-        return redirect("projects:detail", pk=project.pk)
-
-    return render(
-        request,
-        "projects/create-project.html",
-        {"form": form, "is_edit": True, "project": project},
-    )
+    form.save()
+    return redirect("projects:detail", pk=project.pk)
 
 
 @require_POST
